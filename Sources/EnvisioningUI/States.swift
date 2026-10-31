@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // Where a wait is drawn — the house rule, in order of preference:
 //
@@ -144,12 +149,111 @@ public struct EnvisioningRetryState: View {
             Label(title, systemImage: systemImage)
         } description: {
             Text(message)
+                .foregroundStyle(EnvisioningSemantics.danger)
         } actions: {
-            Button(EnvisioningCopy.tryAgain, action: action)
-                .buttonStyle(EnvisioningBorderedButtonStyle(expands: false))
+            HStack(spacing: 12) {
+                Button(EnvisioningCopy.tryAgain, action: action)
+                    .buttonStyle(EnvisioningBorderedButtonStyle(expands: false))
+                EnvisioningCopyErrorButton(message: "\(title): \(message)")
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// An error on a line: danger red, the whole message on hover, Copy, and
+/// Retry when the failure can be tried again. Every error a person reads
+/// carries Copy, because a pasted message is how a failure gets reported.
+public struct EnvisioningErrorNotice: View {
+    private let message: String
+    private let lineLimit: Int?
+    private let retry: (() -> Void)?
+
+    public init(_ message: String, lineLimit: Int? = nil, retry: (() -> Void)? = nil) {
+        self.message = message
+        self.lineLimit = lineLimit
+        self.retry = retry
+    }
+
+    public var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(message)
+                .foregroundStyle(EnvisioningSemantics.danger)
+                .lineLimit(lineLimit)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(message)
+            if let retry {
+                EnvisioningNoticeButton("Retry", tint: .secondary, action: retry)
+            }
+            EnvisioningCopyErrorButton(message: message)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Copy for an error: the message on the clipboard, "Copied" for a moment.
+public struct EnvisioningCopyErrorButton: View {
+    private let message: String
+    @State private var copied = false
+
+    public init(message: String) {
+        self.message = message
+    }
+
+    public var body: some View {
+        EnvisioningNoticeButton(copied ? "Copied" : "Copy", tint: EnvisioningSemantics.danger) {
+            EnvisioningPasteboard.copy(message)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                copied = false
+            }
+        }
+        .accessibilityLabel("Copy error")
+    }
+}
+
+/// The small outlined verb a notice line carries: Copy, Retry.
+public struct EnvisioningNoticeButton: View {
+    private let title: LocalizedStringKey
+    private let tint: Color
+    private let action: () -> Void
+
+    public init(_ title: LocalizedStringKey, tint: Color, action: @escaping () -> Void) {
+        self.title = title
+        self.tint = tint
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption2.weight(.medium))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(tint.opacity(0.55), lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(tint)
+        .fixedSize()
+    }
+}
+
+/// One clipboard call for both platforms.
+public enum EnvisioningPasteboard {
+    public static func copy(_ text: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = text
+        #elseif canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
     }
 }
 
